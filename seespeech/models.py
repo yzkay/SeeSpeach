@@ -210,21 +210,21 @@ class Head(nn.Module):
 
 
 class OldCNN(nn.Module):
-    """Stand-in for the original CNN_Final: five 1D conv layers and an average over time.
-    The original code is lost, so the widths are rebuilt from the design notes."""
+    """CNN_Final from legacy/model.ipynb on the new 406-number input: five conv layers, kernel 15.
+    Two changes from the original: padded frames are left out, and batch norm keeps a slow running
+    average (the notebook's momentum=0.95 means "almost only the last batch" in PyTorch)."""
 
     def __init__(self, n_classes, head_drop=0.5, **_):
         super().__init__()
-        w = [N_FEATURES, 512, 512, 512, 512, 512]
-        k = [7, 5, 5, 3, 3]
-        self.convs = nn.ModuleList(nn.Conv1d(w[i], w[i + 1], k[i], padding=k[i] // 2) for i in range(5))
-        self.norms = nn.ModuleList(MaskedBatchNorm(512) for _ in range(5))
+        w = [N_FEATURES, 256, 256, 256, 256, 512]
+        self.convs = nn.ModuleList(nn.Conv1d(w[i], w[i + 1], 15, padding=7) for i in range(5))
+        self.norms = nn.ModuleList(MaskedBatchNorm(w[i + 1], momentum=0.05) for i in range(5))
         self.drop, self.out = nn.Dropout(head_drop), nn.Linear(512, n_classes)
 
     def forward(self, x, mask):
         for conv, norm in zip(self.convs, self.norms):
             x = conv((x * mask[..., None]).transpose(1, 2)).transpose(1, 2)
-            x = F.dropout(F.relu(norm(x, mask)), 0.2, self.training)
+            x = F.dropout(F.relu(norm(x, mask)), 0.15, self.training)
         return self.out(self.drop(masked_mean(x, mask)))
 
 

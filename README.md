@@ -52,7 +52,7 @@ On the demo laptop: `pip install mediapipe opencv-python`, then `python scripts/
 
 | `--model` | Input and fusion |
 |---|---|
-| `old_cnn` | 5-layer CNN, the baseline. The original code is lost, so its layer widths are a reconstruction |
+| `old_cnn` | The baseline: CNN_Final from `legacy/model.ipynb`, on the new input and without padded frames |
 | `cnn_transformer` | One stream, blocks from the 1st-place Kaggle solution |
 | `conformer` | One stream, Conformer blocks |
 | `two_stream_concat`, `two_stream_cross` | Body-frame points + close-up hand points |

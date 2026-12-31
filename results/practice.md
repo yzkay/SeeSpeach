@@ -4,11 +4,12 @@
 
 - **Data:** 2,387 clips from `scripts/build_practice.py`: 67 Korean signs and 20 Brazilian signs, 32 signers. The 3 locked signers were not scored.
 - **Training:** 25 epochs, batch 32, clips resampled to at most 32 frames, one run per cell. Models were shrunk to run on a CPU: width 96 for one stream, 64 per stream for two. `old_cnn` stayed full size.
+- **Correction:** `old_cnn` was first a guess at the lost code (88.1 mean). It is now the real CNN_Final from `legacy/model.ipynb`, with padding left out and slower batch norm averages, and was re-run.
 - **Scores:** % of signs right on signers the model never saw, from the last epoch. "Messy" adds jitter, skipped frames and a lost hand to the clips, the same kinds of noise used in training.
 
 | Model | Group 1 | Group 2 | Group 3 | Mean | Top 5 | Messy |
 |---|---|---|---|---|---|---|
-| old_cnn | 86.2 | 89.2 | 89.0 | 88.1 | 98.0 | 79.8 |
+| old_cnn | 82.8 | 85.6 | 83.1 | 83.8 | 97.4 | 75.3 |
 | cnn_transformer | 87.1 | 90.3 | 89.2 | 88.8 | 98.1 | 80.4 |
 | two_stream_concat | 89.1 | 92.6 | 90.3 | 90.6 | 98.4 | 82.7 |
 | two_stream_cross | 89.0 | 93.4 | 92.0 | 91.5 | 98.2 | 83.5 |
@@ -17,7 +18,7 @@
 
 ## Reading it
 
-- Every two-stream model beat both one-stream models on average, by 1.8 to 4.1 points.
+- Every two-stream model beat both one-stream models on average, by 1.8 to 8.4 points.
 - `heatmap_cross` beat the first four models on all 3 groups, but over `two_stream_cross` the margin was only 0.1 and 0.2 points on two of them.
 - `heatmap_concat` and `heatmap_cross` tie at 92.2, so the gain can't be credited to cross-attention.
 - By the strict rule, with all six models in, the winner is `two_stream_concat`: every model after it lost at least one group to a simpler one.
