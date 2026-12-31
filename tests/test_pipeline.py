@@ -197,6 +197,40 @@ def test_experiment_verdict():
     assert verdict([-1, 0, 0, 0, 0, 0], 1.0) == "contradicted"
 
 
+class Direction(torch.nn.Module):
+    """Stand-in model: "right" or "left" from which way the right hand moves."""
+
+    def forward(self, x, mask):
+        dx = x[..., F_MOTION].reshape(*mask.shape, 80, 2)[:, :, 21:42, 0].sum((1, 2))
+        return torch.stack([dx, -dx, torch.zeros_like(dx)], -1)
+
+
+def live(clips, fps, **options):
+    from seespeech.live import LiveRecognizer
+    r = LiveRecognizer(Direction(), ["right", "left", "not signing"], **options)
+    out, t = [], 0.0
+    for clip in clips:
+        for frame in clip:
+            out.append(r.add(t, frame))
+            t += 1 / fps
+    return [s for s in out if s]
+
+
+@pytest.mark.parametrize("fps", [12, 30, 60])
+def test_live_reads_a_stream(fps):
+    rng = np.random.default_rng(6)
+    n = int(1.5 * fps)
+    right, left = fake_clip(n, rng, 0), fake_clip(n, rng, 2)
+    rest = fake_clip(2 * fps, rng, 0)
+    rest[:, 21:42] = np.nan  # hands down
+    still = fake_clip(2 * fps, rng, 0)
+    still[:, 21:42] = left[-1:, 21:42]  # hand visible, held where the sign ended
+    assert live([rest, right, rest, left, still, rest, left], fps) == ["right", "left", "left"]
+    assert live([rest, right, rest, right, rest], fps) == ["right", "right"]  # held once each, repeated after a rest
+    assert live([rest, still, rest], fps) == []
+    assert live([rest, right, rest, left, rest], fps, allowed=["left"]) == ["left"]
+
+
 def test_kaggle_builder(tmp_path):
     rng = np.random.default_rng(5)
     rows = []

@@ -35,6 +35,19 @@ to a run that never stopped (tested on CPU). `--mirror` copies each checkpoint t
 No Kaggle login? `python scripts/build_practice.py data/practice_parts data/practice.npz` builds a small set of Korean and
 Brazilian signs in the same point format.
 
+## Live program
+
+```bash
+pip install mediapipe opencv-python
+python scripts/live.py                          # webcam, hand tracking only
+python scripts/live.py --run runs/final         # reads signs continuously
+```
+
+It looks at the last 32 frames again and again, and shows a sign once 4 of the last 7 answers agree. It shows nothing
+when the hands are away or still, or when the model is under 60% sure. `--signs dog,cat` limits it to a demo list.
+`python scripts/simulate_live.py --data data/clips.npz --run runs/final` measures it without a camera, on signers the
+model never saw.
+
 On the demo laptop: `pip install mediapipe opencv-python`, then `python scripts/check_mediapipe_speed.py`.
 
 ## How it works
@@ -48,6 +61,7 @@ On the demo laptop: `pip install mediapipe opencv-python`, then `python scripts/
 | `seespeech/models.py` | The candidates below |
 | `seespeech/train.py` | Loss on the clean and noisy copies plus a penalty when their answers differ |
 | `seespeech/evaluate.py` | Top-1 and top-5, on clean clips and on clips with added noise |
+| `seespeech/live.py` | Sliding window, voting and repeat merging for the live program |
 | `seespeech/tracker.py` | MediaPipe Holistic returning the same 80 points live |
 
 | `--model` | Input and fusion |
@@ -67,5 +81,5 @@ First results, on practice data only: [results/practice.md](results/practice.md)
 - `cnn_transformer` uses 2 stages of 3 conv + 1 Transformer block at width 192. Two public copies of the winning model
   show 2 stages at that size. `--stages 3` gives the deeper version.
 - The 18 lip and 20 upper-body points follow the 2nd-place team's counts, but the exact indices were chosen here.
-- MediaPipe divides x by image width and y by height. Live code must pass `aspect=width/height` to `clean_clip`, and
+- MediaPipe divides x by image width and y by height. The live program passes the camera's `width/height` to `clean_clip`, but
   the Kaggle set doesn't say what its clips' aspect was.
