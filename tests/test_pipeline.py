@@ -206,6 +206,21 @@ def test_resume_matches_an_uninterrupted_run(cache, tmp_path):
     assert r["set"] == "val" and r["clean_top1"] == b["log"]["val_acc"]
 
 
+def test_fixed_training_and_scoring(cache, tmp_path):
+    """The path a TPU uses, apart from the device itself."""
+    from seespeech.data import Clips, split_indices
+    from seespeech.evaluate import load_model
+    from seespeech.train import ahead, main as train, predict
+    assert list(ahead(lambda i: i * i, 10)) == [i * i for i in range(10)]
+    assert list(ahead(lambda i: i, 2)) == [0, 1]
+    train(["--data", cache, "--epochs", "2", "--batch", "32", "--dim", "32", "--stages", "1", "--device", "cpu",
+           "--model", "heatmap_concat", "--max-len", "40", "--fixed", "--out", str(tmp_path / "f")])
+    model, _ = load_model(tmp_path / "f")
+    clips = Clips(cache)
+    idx = split_indices(clips.signer, "0")[1]
+    assert torch.allclose(predict(model, clips, idx, 40, "cpu", batch=7), predict(model, clips, idx, 40, "cpu", batch=7, fixed=True), atol=1e-3)
+
+
 def test_selection_rule():
     sys.path.insert(0, str(ROOT / "scripts"))
     from compare import pick
