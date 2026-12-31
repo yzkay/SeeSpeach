@@ -85,3 +85,28 @@ def damage(points, hand_ok, mask, jitter=0.03, p_drop=0.5, p_skip=0.5):
     hand_ok = torch.where(empty[:, None, None], hand_ok, left)
     hands = points[:, :, :42] * hand_ok.repeat_interleave(21, -1)[..., None]
     return torch.cat([hands, points[:, :, 42:]], 2) * mask[..., None, None], hand_ok
+
+
+def hide(points, hand_ok, mask, p=0.5):
+    """Harder noisy copy, so the model can't lean on one cue. Each happens to a share p of the clips:
+    a finger disappears, the lips / brows and nose / arms disappear, a short stretch of time goes blank."""
+    B, T, dev = *mask.shape, points.device
+    pick = lambda n: torch.randint(0, n, (B,), device=dev)[:, None]
+    on = lambda: torch.rand(B, 1, device=dev) < p
+    at = torch.arange(80, device=dev)[None]
+    # The same finger on both hands: 4 points each, never the wrist (0) that the hand is centred on.
+    finger = (at < 42) & (at % 21 > 0) & ((at % 21 - 1) // 4 == pick(5)) & on()
+    # Lips 42-59, brows and nose 60-72, body 73-79 without the shoulders that give the scale.
+    part = torch.zeros(80, dtype=torch.long, device=dev) - 1
+    part[42:60], part[60:73], part[76:80] = 0, 1, 2
+    gone = finger | ((part[None] == pick(3)) & on())
+    points = points * ~gone[:, None, :, None]
+    n = mask.sum(1, keepdim=True).float()
+    span = _u((B, 1), 0.1, 0.3, dev) * n
+    start = torch.rand(B, 1, device=dev) * (n - span)
+    t = torch.arange(T, device=dev)[None]
+    blank = (t >= start) & (t < start + span) & on() & (n >= 8)
+    # Leave clips alone when the blank would cover every frame with a hand.
+    left = hand_ok & ~blank[..., None]
+    blank = blank & (left.any((1, 2)) | ~hand_ok.any((1, 2)))[:, None]
+    return points * ~blank[..., None, None], hand_ok & ~blank[..., None]

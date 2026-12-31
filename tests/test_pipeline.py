@@ -115,6 +115,12 @@ def test_flip_and_damage():
     lost = ~do[..., 1]
     assert lost.any() and (d[:, :, 21:42][lost] == 0).all()
     assert do.any((1, 2)).all()  # some hand always survives
+    h, ho = augment.hide(P, O, M, p=1.0)
+    assert ho.any((1, 2)).all() and (h[~ho.any(-1)] == 0).all()
+    shown = (h != 0).any(-1)[ho.any(-1)].float().mean(0)
+    from seespeech.landmarks import L_SHOULDER, R_SHOULDER
+    assert shown[21] == 1 and shown[[R_SHOULDER, L_SHOULDER]].eq(1).all()  # wrist and shoulders stay
+    assert 0 < shown[22:42].min() and shown[22:42].max() < 1
 
 
 @pytest.mark.parametrize("name", sorted(MODELS))

@@ -17,7 +17,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from .augment import damage, vary
+from .augment import damage, hide, vary
 from .clean import features
 from .data import Clips, split_indices, write_split
 from .models import MODELS, build
@@ -35,6 +35,7 @@ def parse(argv=None):
     p.add_argument("--weight-decay", type=float, default=0.05)
     p.add_argument("--agree", type=float, default=0.5, help="weight of the clean/noisy agreement loss")
     p.add_argument("--noise", type=int, choices=[0, 1], default=1, help="0 = no jitter, lost hands or skipped frames in training")
+    p.add_argument("--hide", type=float, default=0.0, help="chance of hiding a finger, a body part and a stretch of time in the noisy copy")
     p.add_argument("--smooth", type=float, default=0.1)
     p.add_argument("--drop", type=float, default=0.2)
     p.add_argument("--head-drop", type=float, default=0.5)
@@ -170,7 +171,7 @@ def main(argv=None):
     config = {k: v for k, v in vars(a).items() if k not in ("out", "mirror", "device", "threads", "stop_after", "data", "fixed", "compile")}
     if ckpt.exists():
         state = torch.load(ckpt, map_location="cpu" if tpu else a.device, weights_only=True)
-        changed = {k for k in config if state["config"].get(k) != config[k]}
+        changed = {k for k in config if state["config"].get(k, 0.0 if k == "hide" else None) != config[k]}
         if changed:
             raise SystemExit(f"{ckpt} was made with different settings: {sorted(changed)}. Use a new --out.")
         model.load_state_dict(state["model"])
@@ -196,6 +197,8 @@ def main(argv=None):
             points, ok, mask, y = clips.batch(idx, a.max_len, prep, fixed)
             points, ok, mask = vary(points, ok, mask, a.max_len, fixed)
             noisy, noisy_ok = damage(points, ok, mask) if a.noise else (points, ok)
+            if a.hide:
+                noisy, noisy_ok = hide(noisy, noisy_ok, mask, a.hide)
             return torch.cat([features(points, ok, mask), features(noisy, noisy_ok, mask)]), torch.cat([mask, mask]), y
 
         for i, made in enumerate(ahead(make, steps) if tpu else map(make, range(steps))):

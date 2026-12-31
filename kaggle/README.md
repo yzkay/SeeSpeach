@@ -1,11 +1,12 @@
 # Running on Kaggle's free hours
 
-Six private script notebooks, each fed by the output of the one before. Nothing from the competition data leaves Kaggle.
+Seven private script notebooks, each fed by the output of the one before. Nothing from the competition data leaves Kaggle.
 
 | Folder | Hardware | Does |
 |---|---|---|
 | `data` | CPU | Builds `clips.npz` from the competition files |
 | `train` | 2 x T4 GPU | Compares the models on the 3 signer groups, two runs at a time |
+| `recipe` | 2 x T4 GPU | Tests longer training and hidden body parts (experiments/005) |
 | `final` | 2 x T4 GPU | Trains the submission model on every unlocked signer |
 | `tpu` | TPU v5e-8 | The same with [TorchTPU](https://torchtpu.readthedocs.io/), one run per chip |
 | `export` | CPU | Converts the run(s) in `RUNS` to `submission.zip` and times it |
