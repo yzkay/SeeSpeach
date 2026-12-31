@@ -10,6 +10,6 @@
   "enable_internet": true,
   "dataset_sources": [],
   "competition_sources": [],
-  "kernel_sources": ["minhnguyen5/seespeech-train"],
+  "kernel_sources": ["minhnguyen5/seespeech-final"],
   "model_sources": []
 }

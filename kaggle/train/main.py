@@ -29,10 +29,8 @@ import time
 import torch
 
 COMMON = "--max-len 64 --batch 256 --lr 2e-3 --epochs 60"
-JOBS = {  # name: options. Taken from the top by whichever GPU is free.
-    "time_heatmap_concat": "--model heatmap_concat --fold 0 --stop-after 2",
-    "time_cnn_transformer": "--model cnn_transformer --fold 0 --stop-after 2",
-}
+JOBS = {f"{m}_f{k}": f"--model {m} --fold {k}"  # experiments/004. Taken from the top by whichever GPU is free.
+        for m in ("heatmap_concat", "cnn_transformer", "old_cnn", "heatmap_cross", "two_stream_cross") for k in (0, 1, 2)}
 HOURS = 11.3  # Kaggle stops a notebook at 12; every epoch is saved
 start, out = time.time(), Path("/kaggle/working/runs")
 data = find("clips.npz")
@@ -56,6 +54,8 @@ def worker(gpu):
             try:
                 for module, extra in (("train", ["--out", out / name, *COMMON.split(), *options.split()]),
                                       ("evaluate", ["--run", out / name])):
+                    if module == "evaluate" and "--fold all" in options:
+                        continue  # trained on every unlocked signer, so nobody is left to score
                     subprocess.run([sys.executable, "-m", f"seespeech.{module}", "--data", data, "--device", f"cuda:{gpu}",
                                     *extra], cwd=CODE, check=True, timeout=left, stdout=log, stderr=subprocess.STDOUT)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
