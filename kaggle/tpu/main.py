@@ -112,11 +112,15 @@ def worker(chip):
 
 
 def report():
-    """The newest epoch of every run, every 5 minutes, so the notebook log shows how it goes."""
+    """Print each finished epoch, so the notebook log shows how it goes."""
+    shown = {}
     while True:
-        time.sleep(300)
+        time.sleep(20)
         for f in sorted(out.glob("*/log.jsonl")):
-            print(f.parent.name, f.read_text().splitlines()[-1], flush=True)
+            lines = f.read_text().splitlines()
+            for line in lines[shown.get(f, 0):]:
+                print(f.parent.name, line, flush=True)
+            shown[f] = len(lines)
 
 
 threading.Thread(target=report, daemon=True).start()

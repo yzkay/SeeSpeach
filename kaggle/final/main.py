@@ -65,6 +65,19 @@ def worker(gpu):
         print(f"--- {name}\n" + "\n".join((out / name / "out.txt").read_text().splitlines()[-8:]), flush=True)
 
 
+def report():
+    """Print each finished epoch, so the notebook log shows how it goes."""
+    shown = {}
+    while True:
+        time.sleep(20)
+        for f in sorted(out.glob("*/log.jsonl")):
+            lines = f.read_text().splitlines()
+            for line in lines[shown.get(f, 0):]:
+                print(f.parent.name, line, flush=True)
+            shown[f] = len(lines)
+
+
+threading.Thread(target=report, daemon=True).start()
 threads = [threading.Thread(target=worker, args=(g,)) for g in range(torch.cuda.device_count())]
 [t.start() for t in threads]
 [t.join() for t in threads]
