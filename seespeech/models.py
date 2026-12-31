@@ -9,12 +9,24 @@ from .landmarks import POSE_SLICE
 
 
 class MaskedBatchNorm(nn.BatchNorm1d):
-    """Batch norm over real frames only; padding would drag the statistics toward zero."""
+    """Batch norm over real frames only; padding would drag the statistics toward zero.
+    Written with sums instead of picking frames, so every shape stays fixed, as TPUs need."""
 
     def forward(self, x, mask):
-        out = torch.zeros_like(x)
-        out[mask] = super().forward(x[mask]).to(x.dtype)
-        return out
+        m = mask[..., None].float()
+        z = x.float() * m
+        if self.training:
+            n = m.sum().clamp_min(2)
+            mean = z.sum((0, 1)) / n
+            var = ((z - mean).square() * m).sum((0, 1)) / n
+            with torch.no_grad():
+                self.running_mean.lerp_(mean.detach(), self.momentum)
+                self.running_var.lerp_(var.detach() * n / (n - 1), self.momentum)
+                self.num_batches_tracked += 1
+        else:
+            mean, var = self.running_mean, self.running_var
+        out = (z - mean) / (var + self.eps).sqrt() * self.weight + self.bias
+        return (out * m).to(x.dtype)
 
 
 def masked_mean(x, mask):
@@ -175,7 +187,7 @@ class HeatStem(nn.Module):
 
     def __init__(self, dim, blur=True):
         super().__init__()
-        self.blur = blur
+        self.blur, self.fixed_shapes = blur, False  # fixed_shapes: also run padded frames, for TPUs
         conv = lambda i, o: nn.Sequential(nn.Conv2d(i, o, 3, 2, 1, bias=False), nn.GroupNorm(8, o), nn.SiLU())
         cnn = lambda i: nn.Sequential(conv(i, 24), conv(24, 48), conv(48, 64))
         self.scene, self.close = cnn(6), cnn(2)
@@ -186,11 +198,14 @@ class HeatStem(nn.Module):
         with torch.no_grad():
             maps = heatmaps(x, mask, self.blur)[:, ::2]
         half = mask[:, ::2]
-        h = maps[half]  # real frames only
+        h = maps.flatten(0, 1) if self.fixed_shapes else maps[half]  # normally real frames only
         h = torch.cat([self.scene(h[:, [0, 1, 2, 5, 6, 7]]), self.close(h[:, 3:5])], 1).flatten(1)
         h = self.norm(self.out(F.dropout(h, 0.3, self.training)))
-        z = h.new_zeros(*half.shape, h.shape[-1])
-        z[half] = h
+        if self.fixed_shapes:
+            z = h.view(*half.shape, -1) * half[..., None]
+        else:
+            z = h.new_zeros(*half.shape, h.shape[-1])
+            z[half] = h
         t = torch.arange(T, device=x.device)
         a = t // 2
         b = torch.where((t + 1).clamp_max(T - 1) // 2 == a, a, a + 1)  # odd frames average their neighbours
@@ -289,5 +304,9 @@ MODELS = {
 }
 
 
-def build(name, n_classes, **options):
-    return MODELS[name](n_classes, **options)
+def build(name, n_classes, fixed_shapes=False, **options):
+    model = MODELS[name](n_classes, **options)
+    for m in model.modules():
+        if isinstance(m, HeatStem):
+            m.fixed_shapes = fixed_shapes
+    return model

@@ -11,10 +11,11 @@ N_LOCKED, N_FOLDS, SPLIT_SEED = 3, 3, 2026
 class Clips:
     """All cleaned clips in memory: frames of every clip back to back, plus offsets."""
 
-    def __init__(self, path):
+    def __init__(self, path, device="cpu"):
+        """device: where the frames live. On a GPU this needs about 2.5 GB for the Kaggle set and saves the copying."""
         d = np.load(path, allow_pickle=False)
-        self.points = torch.from_numpy(d["points"])
-        self.hand_ok = torch.from_numpy(d["hand_ok"])
+        self.points = torch.from_numpy(d["points"]).to(device)
+        self.hand_ok = torch.from_numpy(d["hand_ok"]).to(device)
         self.start = torch.from_numpy(d["start"])
         self.length = torch.from_numpy(d["length"])
         self.label = torch.from_numpy(d["label"])
@@ -24,19 +25,21 @@ class Clips:
     def __len__(self):
         return len(self.label)
 
-    def batch(self, idx, max_len, device="cpu"):
-        """Clips longer than max_len are evenly resampled down to it; the rest are zero padded."""
+    def batch(self, idx, max_len, device="cpu", fixed=False):
+        """Clips longer than max_len are evenly resampled down to it; the rest are zero padded,
+        to the longest clip in the batch or, with fixed=True, always to max_len."""
         idx = torch.as_tensor(idx)
         n = self.length[idx]
         out_n = n.clamp_max(max_len)
-        T = int(out_n.max())
+        T = max_len if fixed else int(out_n.max())
         t = torch.arange(T)[None].expand(len(idx), T)
         mask = t < out_n[:, None]
         step = (n - 1).clamp_min(0) / (out_n - 1).clamp_min(1)
         frame = (t * step[:, None]).round().long().minimum((n - 1)[:, None])
         frame = frame + self.start[idx][:, None]
-        points = self.points[frame] * mask[..., None, None]
-        hand_ok = self.hand_ok[frame] & mask[..., None]
+        frame, on = frame.to(self.points.device), mask.to(self.points.device)
+        points = self.points[frame] * on[..., None, None]
+        hand_ok = self.hand_ok[frame] & on[..., None]
         return [x.to(device, non_blocking=True) for x in (points, hand_ok, mask, self.label[idx])]
 
 

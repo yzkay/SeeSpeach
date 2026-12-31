@@ -1,0 +1,15 @@
+{
+  "id": "minhnguyen5/seespeech-data",
+  "title": "seespeech-data",
+  "code_file": "main.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": ["asl-signs"],
+  "kernel_sources": [],
+  "model_sources": []
+}

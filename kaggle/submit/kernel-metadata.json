@@ -1,0 +1,15 @@
+{
+  "id": "minhnguyen5/seespeech-submit",
+  "title": "seespeech-submit",
+  "code_file": "main.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": ["asl-signs"],
+  "kernel_sources": ["minhnguyen5/seespeech-export"],
+  "model_sources": []
+}

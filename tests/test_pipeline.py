@@ -143,6 +143,34 @@ def test_models_ignore_padding_and_learn(name):
     assert torch.allclose(a, b, atol=1e-4)
 
 
+def test_masked_batch_norm_matches_picking_real_frames():
+    from seespeech.models import MaskedBatchNorm
+    torch.manual_seed(0)
+    ours, ref = MaskedBatchNorm(6, momentum=0.05), torch.nn.BatchNorm1d(6, momentum=0.05)
+    for _ in range(3):
+        x, mask = torch.randn(4, 9, 6) * 3 + 1, torch.rand(4, 9) < 0.6
+        assert torch.allclose(ours(x, mask)[mask], ref(x[mask]), atol=1e-5)
+    assert torch.allclose(ours.running_mean, ref.running_mean) and torch.allclose(ours.running_var, ref.running_var)
+    ours.eval(), ref.eval()
+    assert torch.allclose(ours(x, mask)[mask], ref(x[mask]), atol=1e-5) and (ours(x, mask)[~mask] == 0).all()
+
+
+@pytest.mark.parametrize("name", ["heatmap_concat", "two_stream_cross"])
+def test_fixed_shapes_give_the_same_answer(name, cache):
+    clips = Clips(cache)
+    torch.manual_seed(0)
+    a = build(name, 4, dim=32, stages=1).eval()
+    b = build(name, 4, fixed_shapes=True, dim=32, stages=1).eval()
+    b.load_state_dict(a.state_dict())
+    out = []
+    for m, fixed in ((a, False), (b, True)):
+        points, ok, mask, _ = clips.batch(range(12), 40, fixed=fixed)
+        out.append((m(features(points, ok, mask), mask), mask.shape[1]))
+    assert out[1][1] == 40 > out[0][1]
+    assert torch.allclose(out[0][0], out[1][0], atol=1e-5)
+    assert augment.vary(points, ok, mask, 40, fixed=True)[2].shape[1] == 40
+
+
 @pytest.fixture(scope="module")
 def cache(tmp_path_factory):
     rng = np.random.default_rng(4)

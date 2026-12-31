@@ -100,7 +100,7 @@ def main(argv=None):
     torch.set_flush_denormal(True)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    clips = Clips(a.data)
+    clips = Clips(a.data, a.device if a.device.startswith("cuda") else "cpu")
     train, val = split_indices(clips.signer, a.fold)
     if a.limit:
         g = torch.Generator().manual_seed(a.seed)
@@ -119,6 +119,10 @@ def main(argv=None):
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: (s + 1) / warm if s < warm else
         0.5 * (1 + torch.cos(torch.tensor(torch.pi * (s - warm) / max(1, total - warm))).item()))
     amp = a.amp or a.device.startswith("cuda")
+    # Older GPUs such as Kaggle's T4 have no real bfloat16, so they use float16 with loss scaling.
+    half = a.device.startswith("cuda") and not torch.cuda.is_bf16_supported(including_emulation=False)
+    kind = torch.float16 if half else torch.bfloat16
+    scaler = torch.amp.GradScaler("cuda", enabled=half)
 
     ckpt, first = out / "last.pt", 0
     config = {k: v for k, v in vars(a).items() if k not in ("out", "mirror", "device", "threads", "stop_after", "data")}
@@ -130,6 +134,8 @@ def main(argv=None):
         model.load_state_dict(state["model"])
         opt.load_state_dict(state["opt"])
         sched.load_state_dict(state["sched"])
+        if state.get("scaler"):
+            scaler.load_state_dict(state["scaler"])
         first = state["epoch"] + 1
         print(f"resuming after epoch {first}")
     print(f"{a.model} fold {a.fold}: {sum(p.numel() for p in model.parameters()):,} weights, "
@@ -149,14 +155,16 @@ def main(argv=None):
             points, ok, mask = vary(points, ok, mask, a.max_len)
             noisy, noisy_ok = damage(points, ok, mask) if a.noise else (points, ok)
             x = torch.cat([features(points, ok, mask), features(noisy, noisy_ok, mask)])
-            with torch.autocast(a.device.split(":")[0], torch.bfloat16, enabled=amp):
+            with torch.autocast(a.device.split(":")[0], kind, enabled=amp):
                 logits = model(x, torch.cat([mask, mask]))
             clean, dirty = logits.float().chunk(2)
             loss = loss_fn(clean, dirty, y, a.smooth, a.agree)
             opt.zero_grad(set_to_none=True)
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step()
+            scaler.step(opt)
+            scaler.update()
             sched.step()
             run += loss.detach()
             right += (clean.argmax(1) == y).sum()
@@ -169,7 +177,7 @@ def main(argv=None):
         with open(out / "log.jsonl", "a") as f:
             f.write(json.dumps(row) + "\n")
         print(row, flush=True)
-        save(ckpt, {"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+        save(ckpt, {"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "scaler": scaler.state_dict(),
                     "epoch": epoch, "config": config, "names": clips.names, "log": row}, a.mirror)
     return out
 

@@ -28,13 +28,13 @@ def affine(points, max_deg=10, scale=0.15, shift=0.15):
     return (torch.einsum("btpc,bdc->btpd", points, m) + t) * present
 
 
-def change_speed(points, hand_ok, mask, max_len, lo=0.5, hi=1.5):
+def change_speed(points, hand_ok, mask, max_len, lo=0.5, hi=1.5, fixed=False):
     """Play each clip lo..hi times as fast."""
     B, dev = len(points), points.device
     n = mask.sum(1)
     speed = _u(B, lo, hi, dev)
     new_n = ((n - 1) / speed).floor().long().add(1).clamp(1, max_len)
-    T = int(new_n.max())
+    T = max_len if fixed else int(new_n.max())
     t = torch.arange(T, device=dev)[None]
     new_mask = t < new_n[:, None]
     # Spread over the whole clip so slow clips capped by max_len don't lose their end.
@@ -51,9 +51,9 @@ def change_speed(points, hand_ok, mask, max_len, lo=0.5, hi=1.5):
     return out * new_mask[..., None, None], ok & new_mask[..., None], new_mask
 
 
-def vary(points, hand_ok, mask, max_len):
+def vary(points, hand_ok, mask, max_len, fixed=False):
     """The mild changes both copies of a clip share."""
-    points, hand_ok, mask = change_speed(points, hand_ok, mask, max_len)
+    points, hand_ok, mask = change_speed(points, hand_ok, mask, max_len, fixed=fixed)
     points, hand_ok = flip(points, hand_ok, torch.rand(len(points), device=points.device) < 0.5)
     return affine(points), hand_ok, mask
 
