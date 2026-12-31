@@ -43,6 +43,7 @@ def parse(argv=None):
     p.add_argument("--stop-after", type=int, help="stop after this many epochs in total (to test resuming)")
     p.add_argument("--mirror", help="second folder, on another disk or a mounted drive, that gets every checkpoint")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--amp", action="store_true", help="half precision on CPU too (it is always on for a GPU)")
     p.add_argument("--threads", type=int, help="CPU threads")
     return p.parse_args(argv)
 
@@ -116,7 +117,7 @@ def main(argv=None):
     total = a.epochs * steps
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: (s + 1) / warm if s < warm else
         0.5 * (1 + torch.cos(torch.tensor(torch.pi * (s - warm) / max(1, total - warm))).item()))
-    amp = a.device.startswith("cuda")
+    amp = a.amp or a.device.startswith("cuda")
 
     ckpt, first = out / "last.pt", 0
     config = {k: v for k, v in vars(a).items() if k not in ("out", "mirror", "device", "threads", "stop_after", "data")}
