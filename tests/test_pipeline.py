@@ -178,6 +178,16 @@ def test_resume_matches_an_uninterrupted_run(cache, tmp_path):
     assert r["set"] == "val" and r["clean_top1"] == b["log"]["val_acc"]
 
 
+def test_selection_rule():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from compare import pick
+    a = {"old_cnn": [50, 50, 50], "cnn_transformer": [60, 60, 60]}
+    assert pick(a) == "cnn_transformer"
+    assert pick({**a, "heatmap_cross": [70, 70, 59]}) == "cnn_transformer"  # lost one group
+    assert pick({**a, "heatmap_cross": [61, 61, 61]}) == "heatmap_cross"
+    assert pick({"old_cnn": [50, 50, 50], "cnn_transformer": [60, 49, 60], "two_stream_cross": [55, 55, 55]}) == "old_cnn"
+
+
 def test_kaggle_builder(tmp_path):
     rng = np.random.default_rng(5)
     rows = []
