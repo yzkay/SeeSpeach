@@ -1,0 +1,18 @@
+{
+  "question": "Does training on clean + noisy copies help when tracking is messy?",
+  "hypothesis": "Training with noisy copies and the agreement penalty beats training without noise on messy clips.",
+  "metric": "messy_top1",
+  "change": "noise + agreement",
+  "control": "no noise",
+  "arms": {
+    "noise + agreement": "--model two_stream_concat",
+    "noise, no agreement": "--model two_stream_concat --agree 0",
+    "no noise": "--model two_stream_concat --noise 0 --agree 0"
+  },
+  "seeds": [
+    0,
+    1
+  ],
+  "min_gain": 1.0,
+  "common": "--epochs 25 --max-len 32 --batch 32 --amp --dim 64"
+}

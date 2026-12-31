@@ -1,0 +1,17 @@
+{
+  "question": "Does the heatmap itself help, or just having a second stream?",
+  "hypothesis": "Points + heatmap beats a control with the same two-stream shape that reads the points twice.",
+  "metric": "clean_top1",
+  "change": "points + heatmap",
+  "control": "points twice",
+  "arms": {
+    "points + heatmap": "--model heatmap_concat",
+    "points twice": "--model points_twice"
+  },
+  "seeds": [
+    0,
+    1
+  ],
+  "min_gain": 1.0,
+  "common": "--epochs 25 --max-len 32 --batch 32 --amp --dim 64"
+}

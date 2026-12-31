@@ -188,6 +188,15 @@ def test_selection_rule():
     assert pick({"old_cnn": [50, 50, 50], "cnn_transformer": [60, 49, 60], "two_stream_cross": [55, 55, 55]}) == "old_cnn"
 
 
+def test_experiment_verdict():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from experiment import verdict
+    assert verdict([2, 2, 2, 2, 2, -1], 1.0) == "supported"
+    assert verdict([6, 6, 1, 1, -1, -1], 1.0) == "inconclusive"  # only 4 of 6
+    assert verdict([.5] * 6, 1.0) == "inconclusive"
+    assert verdict([-1, 0, 0, 0, 0, 0], 1.0) == "contradicted"
+
+
 def test_kaggle_builder(tmp_path):
     rng = np.random.default_rng(5)
     rows = []

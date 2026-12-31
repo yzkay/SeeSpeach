@@ -139,7 +139,7 @@ def draw(points, weight, lo, hi, sigma, size=32):
     return torch.einsum("ntpx,ntpy->ntyx", gx, gy)
 
 
-def heatmaps(x, mask):
+def heatmaps(x, mask, blur=True):
     """features -> (N, T, 8, 32, 32): body, left hand and right hand maps cleaned by a blur in time,
     a close-up of each hand, and how the three whole-scene maps change over 2 frames."""
     N, T = mask.shape
@@ -159,7 +159,7 @@ def heatmaps(x, mask):
     k = torch.exp(-torch.arange(-2, 3, device=x.device, dtype=x.dtype) ** 2 / 2)
     lag = torch.arange(T, device=x.device)
     lag = lag[:, None] - lag[None]
-    band = torch.where(lag.abs() <= 2, k[(lag + 2).clamp(0, 4)], torch.zeros((), device=x.device, dtype=x.dtype))
+    band = torch.where(lag.abs() <= (2 if blur else 0), k[(lag + 2).clamp(0, 4)], torch.zeros((), device=x.device, dtype=x.dtype))
     band = band[None] * m[:, None]
     band = band / band.sum(-1, keepdim=True).clamp_min(1e-6)
     maps = (band @ maps.flatten(2)).view(N, T, 5, 32, 32) * m[..., None, None, None]
@@ -173,8 +173,9 @@ def heatmaps(x, mask):
 class HeatStem(nn.Module):
     """Small 2D CNN on every second frame's heatmaps, stretched back to one vector per frame."""
 
-    def __init__(self, dim):
+    def __init__(self, dim, blur=True):
         super().__init__()
+        self.blur = blur
         conv = lambda i, o: nn.Sequential(nn.Conv2d(i, o, 3, 2, 1, bias=False), nn.GroupNorm(8, o), nn.SiLU())
         cnn = lambda i: nn.Sequential(conv(i, 24), conv(24, 48), conv(48, 64))
         self.scene, self.close = cnn(6), cnn(2)
@@ -183,7 +184,7 @@ class HeatStem(nn.Module):
     def forward(self, x, mask):
         T = mask.shape[1]
         with torch.no_grad():
-            maps = heatmaps(x, mask)[:, ::2]
+            maps = heatmaps(x, mask, self.blur)[:, ::2]
         half = mask[:, ::2]
         h = maps[half]  # real frames only
         h = torch.cat([self.scene(h[:, [0, 1, 2, 5, 6, 7]]), self.close(h[:, 3:5])], 1).flatten(1)
@@ -240,16 +241,19 @@ class OneStream(nn.Module):
 
 class TwoStream(nn.Module):
     """second="hands": body-frame points + close-up hand points.
-    second="heatmap": all the point features + heatmaps drawn from the same points."""
+    second="heatmap": all the point features + heatmaps drawn from the same points.
+    second="points": all the point features in both streams, the control for "is it just a second stream?"."""
 
-    def __init__(self, n_classes, second="hands", cross=False, dim=128, stages=2, encoder="cnn_transformer",
+    def __init__(self, n_classes, second="hands", cross=False, blur=True, dim=128, stages=2, encoder="cnn_transformer",
                  drop=0.2, head_drop=0.5):
         super().__init__()
         self.second, self.cross, self.drop = second, cross, drop
         if second == "hands":
             self.stem_a, self.stem_b = Stem(320, dim), Stem(86, dim)
+        elif second == "points":
+            self.stem_a, self.stem_b = Stem(N_FEATURES, dim), Stem(N_FEATURES, dim)
         else:
-            self.stem_a, self.stem_b = Stem(N_FEATURES, dim), HeatStem(dim)
+            self.stem_a, self.stem_b = Stem(N_FEATURES, dim), HeatStem(dim, blur)
         self.enc_a, self.enc_b = (Encoder(dim, stages, encoder, drop) for _ in range(2))
         if cross:
             self.norm_a, self.norm_b = nn.LayerNorm(dim), nn.LayerNorm(dim)
@@ -279,6 +283,9 @@ MODELS = {
     "two_stream_cross": lambda n, **k: TwoStream(n, cross=True, **k),
     "heatmap_concat": lambda n, **k: TwoStream(n, second="heatmap", **k),
     "heatmap_cross": lambda n, **k: TwoStream(n, second="heatmap", cross=True, **k),
+    # Controls, only for experiments
+    "points_twice": lambda n, **k: TwoStream(n, second="points", **k),
+    "heatmap_noblur": lambda n, **k: TwoStream(n, second="heatmap", blur=False, **k),
 }
 
 

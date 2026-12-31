@@ -32,6 +32,7 @@ def parse(argv=None):
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight-decay", type=float, default=0.05)
     p.add_argument("--agree", type=float, default=0.5, help="weight of the clean/noisy agreement loss")
+    p.add_argument("--noise", type=int, choices=[0, 1], default=1, help="0 = no jitter, lost hands or skipped frames in training")
     p.add_argument("--smooth", type=float, default=0.1)
     p.add_argument("--drop", type=float, default=0.2)
     p.add_argument("--head-drop", type=float, default=0.5)
@@ -146,7 +147,7 @@ def main(argv=None):
             idx = train[order[i * a.batch:(i + 1) * a.batch].numpy()]
             points, ok, mask, y = clips.batch(idx, a.max_len, a.device)
             points, ok, mask = vary(points, ok, mask, a.max_len)
-            noisy, noisy_ok = damage(points, ok, mask)
+            noisy, noisy_ok = damage(points, ok, mask) if a.noise else (points, ok)
             x = torch.cat([features(points, ok, mask), features(noisy, noisy_ok, mask)])
             with torch.autocast(a.device.split(":")[0], torch.bfloat16, enabled=amp):
                 logits = model(x, torch.cat([mask, mask]))

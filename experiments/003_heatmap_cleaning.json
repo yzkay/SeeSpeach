@@ -1,0 +1,17 @@
+{
+  "question": "Does cleaning the heatmap by blurring it over time help?",
+  "hypothesis": "Heatmaps blurred over 5 frames beat the same heatmaps without the blur on messy clips.",
+  "metric": "messy_top1",
+  "change": "blurred",
+  "control": "not blurred",
+  "arms": {
+    "blurred": "--model heatmap_concat",
+    "not blurred": "--model heatmap_noblur"
+  },
+  "seeds": [
+    0,
+    1
+  ],
+  "min_gain": 1.0,
+  "common": "--epochs 25 --max-len 32 --batch 32 --amp --dim 64"
+}
