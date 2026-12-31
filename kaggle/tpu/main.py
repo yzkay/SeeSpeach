@@ -1,3 +1,4 @@
+import json
 import os
 import queue
 import shutil
@@ -28,9 +29,11 @@ sh("git", "clone", "-q", "https://github.com/yzkay/SeeSpeach", CODE)
 sh("git", "checkout", "-q", COMMIT, cwd=CODE)
 
 # The 8 TPU chips each train one run. TorchTPU needs PyTorch 2.11 to 2.15, so it gets its own environment.
-COMMON = "--max-len 64 --batch 256 --lr 2e-3 --epochs 60"
-JOBS = {f"{m}_f{k}": f"--model {m} --fold {k}" for m in ("heatmap_concat", "cnn_transformer") for k in (0, 1, 2)}
-JOBS |= {f"{m}_f0": f"--model {m} --fold 0" for m in ("heatmap_cross", "two_stream_cross")}
+EPOCHS = 200
+COMMON = f"--model heatmap_concat --max-len 64 --batch 256 --lr 2e-3 --epochs {EPOCHS}"
+JOBS = {"full200": "--fold all", "full200_hide": "--fold all --hide 0.5"}  # every unlocked signer
+for k in (0, 1, 2):  # the same two settings, scored on signers they never saw
+    JOBS |= {f"long200_f{k}": f"--fold {k}", f"long200_hide_f{k}": f"--fold {k} --hide 0.5"}
 HOURS = 8.4  # Kaggle stops a TPU notebook at 9; every epoch is saved
 start, out = time.time(), Path("/kaggle/working/runs")
 data = find("clips.npz")
@@ -92,23 +95,60 @@ for job in JOBS.items():
 threads = str(max(1, os.cpu_count() // len(chips)))
 
 
+running, stop = {}, threading.Event()
+
+
+def run(name, cmd, env, log):
+    if stop.is_set():
+        raise subprocess.CalledProcessError(1, "stopped")
+    p = running[name] = subprocess.Popen([str(c) for c in cmd], cwd=CODE, env=env, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        code = p.wait(timeout=max(60, HOURS * 3600 - (time.time() - start)))
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+        raise
+    if code:
+        raise subprocess.CalledProcessError(code, name)
+
+
 def worker(chip):
-    while time.time() - start < HOURS * 3600:
+    while time.time() - start < HOURS * 3600 and not stop.is_set():
         try:
             name, options = todo.get_nowait()
         except queue.Empty:
             return
         (out / name).mkdir(parents=True, exist_ok=True)
+        base, env = ["--data", data, "--threads", threads], one_chip(chip, full)
         with open(out / name / "out.txt", "a") as log:
             try:
-                for module, extra in (("train", ["--out", out / name, "--device", "tpu", *COMMON.split(), *options.split()]),
-                                      ("evaluate", ["--run", out / name, "--device", "cpu"])):
-                    left = max(60, HOURS * 3600 - (time.time() - start))
-                    subprocess.run([PY, "-m", f"seespeech.{module}", "--data", data, "--threads", threads, *extra], cwd=CODE,
-                                   env=one_chip(chip, full), check=True, timeout=left, stdout=log, stderr=subprocess.STDOUT)
+                run(name, [PY, "-m", "seespeech.train", *base, "--out", out / name, "--device", "tpu", *COMMON.split(), *options.split()], env, log)
+                if "--fold all" not in options:
+                    run(name, [PY, "-m", "seespeech.evaluate", *base, "--run", out / name, "--device", "cpu"], env, log)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
                 print(f"{name}: {type(e).__name__}", flush=True)
         print(f"--- {name}\n" + "\n".join((out / name / "out.txt").read_text().splitlines()[-25:]), flush=True)
+
+
+def check_speed(name, lines):
+    """Give the hours back if the runs can't finish in two sessions. The first epoch also compiles, so skip it."""
+    seconds = [json.loads(x)["sec"] for x in lines[1:3]]
+    hours = min(seconds) * EPOCHS / 3600
+    print(f"{name}: about {hours:.1f} hours for {EPOCHS} epochs", flush=True)
+    if hours > 2 * HOURS:
+        print("too slow, stopping everything", flush=True)
+        stop.set()
+        for p in list(running.values()):
+            p.kill()
+
+
+def no_first_epoch():
+    """Nothing after 40 minutes means compiling hangs or the chip is far too slow."""
+    if time.time() - start > 2400 and not any(out.glob("*/log.jsonl")):
+        print("no epoch after 40 minutes, stopping everything", flush=True)
+        stop.set()
+        for p in list(running.values()):
+            p.kill()
 
 
 def report():
@@ -116,10 +156,13 @@ def report():
     shown = {}
     while True:
         time.sleep(20)
+        no_first_epoch()
         for f in sorted(out.glob("*/log.jsonl")):
             lines = f.read_text().splitlines()
             for line in lines[shown.get(f, 0):]:
                 print(f.parent.name, line, flush=True)
+            if shown.get(f, 0) < 3 <= len(lines):
+                check_speed(f.parent.name, lines)
             shown[f] = len(lines)
 
 
