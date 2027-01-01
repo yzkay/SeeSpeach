@@ -6,3 +6,5 @@ pytest
 # only for scripts/check_mediapipe_speed.py on the demo laptop
 # mediapipe
 # opencv-python
+# only for scripts/fetch_popsign.py, with the two above
+# requests

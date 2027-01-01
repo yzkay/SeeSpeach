@@ -327,3 +327,24 @@ def test_kaggle_builder(tmp_path):
     assert c.names == ["cat", "dog"] and c.label[:4].tolist() == [1, 0, 1, 0]
     s, n = int(c.start[3]), int(c.length[3])
     assert np.allclose(c.points[s:s + n].numpy(), want[0]) and (c.hand_ok[s:s + n].numpy() == want[1]).all()
+
+
+def test_popsign_clips_are_chosen_and_cut_like_kaggle(tmp_path):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from fetch_popsign import add, choose, trim
+    rows = [("train", f"{s}-cat-2023_01_{d:02d}_10_00_00.000-0.mp4", 1.0) for s in ("aa", "bb", "zz") for d in range(1, 21)]
+    few = choose(rows, ["aa", "bb"], 8)
+    assert len(few) == len(set(few)) == 16 and not any(r[1].startswith("zz") for r in few)
+    assert few[0] == rows[0] and few[7] == rows[19]  # first and last recording included
+    assert len(choose(rows, ["aa", "bb"], 0)) == 40
+    p = fake_clip(30, np.random.default_rng(1))
+    p[:10, 21:42] = p[20:, 21:42] = np.nan
+    assert len(trim(p)) == 10 and np.array_equal(trim(p), p[10:20], equal_nan=True)
+    p[:18, 21:42] = np.nan
+    assert np.array_equal(trim(p), p[14:20], equal_nan=True)  # 2 frames with a hand: 6 frames kept
+    p[:, :42] = np.nan
+    assert trim(p) is None
+    add(tmp_path / "cat.npz", ["a-cat-1"], [p])
+    add(tmp_path / "cat.npz", ["b-cat-1", "b-cat-2"], [p[:5], p[:0]])
+    d = np.load(tmp_path / "cat.npz")
+    assert list(d["names"]) == ["a-cat-1", "b-cat-1", "b-cat-2"] and list(d["length"]) == [30, 5, 0] and len(d["points"]) == len(d["hand_ok"]) == 35
