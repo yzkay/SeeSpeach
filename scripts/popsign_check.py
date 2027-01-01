@@ -105,10 +105,11 @@ def main():
     kag = [(clips.points[clips.start[i]:clips.start[i] + clips.length[i]].numpy(), None) for i in idx]
     signer, packed, own = clips.signer[idx].astype(str), pack(kag), pack(pop)
     people = np.array(people)
-    near, null = [], []
+    near, null, every = [], [], []
     for i in range(len(pop)):
         one = (own[0][i, :own[2][i]], own[1][i, :own[2][i]])
         d_k = distance(one, packed)
+        every.append(d_k)
         near.append((d_k.min().item(), signer[int(d_k.argmin())]))
         other = torch.as_tensor(people != people[i])
         null.append(distance(one, tuple(z[other] for z in own)).min().item())
@@ -127,6 +128,19 @@ def main():
         same = [i for i in on if gap[i] < limit]
         top, k = Counter(near[i][1] for i in (same or on)).most_common(1)[0]
         print(f"| {s} | {len(on)} | {len(same)} | {np.median(gap[on]):.3f} | {top} ({role[top]}), {k} of {len(same or on)} |")
+
+    # The other way round: is every Kaggle clip somewhere in PopSign? Needs all PopSign clips of the sign (--per-signer 99).
+    every = torch.stack(every).numpy()  # PopSign clips x Kaggle clips
+    found = every.min(0) < limit
+    print(f"\nKaggle clips whose own video is in PopSign: {found.sum()} of {len(found)}; closest PopSign clip, percentiles: {q(every.min(0))}\n")
+    ids = np.array(sorted(set(people)))
+    per = np.stack([every[people == s].min(0) for s in ids])  # PopSign signer x Kaggle clip
+    print("| Kaggle signer | Clips | Own video found | Closest PopSign signers: median distance, clips where closest |\n|---|---|---|---|")
+    for s in sorted(set(signer)):
+        on = signer == s
+        mid, wins = np.median(per[:, on], 1), np.bincount(per[:, on].argmin(0), minlength=len(ids))
+        text = "; ".join(f"{ids[j]} {mid[j]:.3f}, {wins[j]}" for j in mid.argsort()[:3])
+        print(f"| {s} ({role[s]}) | {on.sum()} | {found[on].sum()} | {text} |")
 
 
 if __name__ == "__main__":
