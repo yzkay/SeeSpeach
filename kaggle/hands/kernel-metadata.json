@@ -1,0 +1,15 @@
+{
+  "id": "minhnguyen5/seespeech-hands",
+  "title": "seespeech-hands",
+  "code_file": "main.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": ["minhnguyen5/seespeech-data"],
+  "model_sources": []
+}

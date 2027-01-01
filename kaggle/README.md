@@ -1,6 +1,6 @@
 # Running on Kaggle's free hours
 
-Nine private script notebooks, each fed by the output of the one before. Nothing from the competition data leaves Kaggle.
+Ten private script notebooks, each fed by the output of the one before. Nothing from the competition data leaves Kaggle.
 
 | Folder | Hardware | Does |
 |---|---|---|
@@ -9,6 +9,7 @@ Nine private script notebooks, each fed by the output of the one before. Nothing
 | `recipe` | 2 x T4 GPU | Tests longer training and hidden body parts (experiments/005) |
 | `seeds` | 2 x T4 GPU | A second copy of CNN + Transformer, for averaging (experiments/006) |
 | `width` | 2 x T4 GPU | Is the heatmap model just too narrow? (experiments/007) |
+| `hands` | 2 x T4 GPU | Body + close-up hands model, longer and with a second seed (experiments/008) |
 | `final` | 2 x T4 GPU | Trains the submission model on every unlocked signer |
 | `tpu` | TPU v5e-8 | 200 epochs of the heatmap model with [TorchTPU](https://torchtpu.readthedocs.io/), one run per chip |
 | `export` | CPU | Converts the run(s) in `RUNS` to `submission.zip` and times it |

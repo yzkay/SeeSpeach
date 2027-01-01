@@ -15,14 +15,20 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from seespeech.augment import flip
 from seespeech.data import Clips, split_indices
 from seespeech.evaluate import load_model, messy
 from seespeech.train import predict
 
 
-def answers(run, clips, device):
-    """(clean, messy) probabilities for the signers this run never saw. Kept next to the run."""
-    saved = run / "val_probs.pt"
+def mirrored(points, ok, mask):
+    return flip(points, ok, torch.ones(len(points), dtype=torch.bool, device=points.device))
+
+
+def answers(run, clips, device, mirror=False):
+    """(clean, messy) probabilities for the signers this run never saw. Kept next to the run.
+    mirror: the same clips mirrored, clean only."""
+    saved = run / ("val_probs_mirror.pt" if mirror else "val_probs.pt")
     if saved.exists() and saved.stat().st_mtime > (run / "last.pt").stat().st_mtime:
         return torch.load(saved, weights_only=True)
     model, state = load_model(run, device)
@@ -30,7 +36,7 @@ def answers(run, clips, device):
     if c["fold"] not in ("0", "1", "2"):
         raise SystemExit(f"{run} trained on every unlocked signer, so there is nobody to score")
     idx, out = split_indices(clips.signer, c["fold"])[1], []
-    for change in (None, messy):
+    for change in (mirrored,) if mirror else (None, messy):
         torch.manual_seed(99)  # every run sees the same messy clips
         out.append(predict(model, clips, idx, c["max_len"], device, change=change).softmax(-1).half())
     torch.save(out, saved)
@@ -42,6 +48,7 @@ def main(argv=None):
     p.add_argument("--data", required=True)
     p.add_argument("--runs", type=Path, nargs="+", required=True, help="folders that hold the runs")
     p.add_argument("--mix", action="append", required=True)
+    p.add_argument("--mirror", action="store_true", help="also show each mix when it reads every clip and its mirror image")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = p.parse_args(argv)
     clips = Clips(a.data)
@@ -60,6 +67,13 @@ def main(argv=None):
             guess.append(ok[0])
         table[mix] = clean
         print(f"| {mix} | " + " | ".join(f"{x:.1f}" for x in clean) + f" | {sum(clean) / 3:.1f} | {sum(rough) / 3:.1f} |")
+    for mix in a.mix if a.mirror else []:
+        row = []
+        for k in range(3):
+            runs = [find(f"{m}_f{k}") for m in mix.split("+")]
+            total = sum(answers(r, clips, a.device)[0].float() + answers(r, clips, a.device, True)[0].float() for r in runs)
+            row.append(100 * (total.argmax(1) == clips.label[val[k]]).float().mean().item())
+        print(f"| {mix}, both ways round | " + " | ".join(f"{x:.1f}" for x in row) + f" | {sum(row) / 3:.1f} | |")
     guess, idx = torch.cat(guess), torch.cat([torch.as_tensor(v) for v in val])
     y, right = clips.label[idx], guess == clips.label[idx]
     signer = clips.signer[idx.numpy()]
