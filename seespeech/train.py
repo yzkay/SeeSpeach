@@ -20,13 +20,14 @@ import torch.nn.functional as F
 
 from .augment import damage, hide, vary
 from .clean import features
-from .data import Clips, split_indices, write_split
+from .data import EXTRA, Clips, split_indices, write_split
 from .models import MODELS, build
 
 
 def parse(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--data", required=True)
+    p.add_argument("--more", help="cache of extra training-only clips, from PopSign")
     p.add_argument("--out", required=True)
     p.add_argument("--model", choices=sorted(MODELS), default="cnn_transformer")
     p.add_argument("--fold", choices=["0", "1", "2", "all"], default="0", help='"all" = final model on every unlocked signer')
@@ -134,7 +135,7 @@ def main(argv=None):
         torch.backends.cuda.enable_flash_sdp(False)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    clips = Clips(a.data, prep if prep.startswith("cuda") else "cpu")
+    clips = Clips(a.data, prep if prep.startswith("cuda") else "cpu", a.more)
     train, val = split_indices(clips.signer, a.fold)
     if a.signers:
         people = np.unique(clips.signer[train].astype(str))
@@ -174,10 +175,11 @@ def main(argv=None):
     scaler = torch.amp.GradScaler("cuda", enabled=half)
 
     ckpt, first = out / "last.pt", 0
-    config = {k: v for k, v in vars(a).items() if k not in ("out", "mirror", "device", "threads", "stop_after", "data", "fixed", "compile")}
+    config = {k: v for k, v in vars(a).items() if k not in ("out", "mirror", "device", "threads", "stop_after", "data", "more", "fixed", "compile")}
+    config["extra_clips"] = int(np.char.startswith(clips.signer.astype(str), EXTRA).sum())
     if ckpt.exists():
         state = torch.load(ckpt, map_location="cpu" if tpu else a.device, weights_only=True)
-        changed = {k for k in config if state["config"].get(k, 0.0 if k == "hide" else None) != config[k]}
+        changed = {k for k in config if state["config"].get(k, 0 if k in ("hide", "extra_clips") else None) != config[k]}
         if changed:
             raise SystemExit(f"{ckpt} was made with different settings: {sorted(changed)}. Use a new --out.")
         model.load_state_dict(state["model"])

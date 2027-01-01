@@ -8,12 +8,25 @@ import torch
 N_LOCKED, N_FOLDS, SPLIT_SEED = 3, 3, 2026
 
 
+EXTRA = "pop:"  # signer ids from PopSign start with this. They only ever train, and never change the split below.
+
+
 class Clips:
     """All cleaned clips in memory: frames of every clip back to back, plus offsets."""
 
-    def __init__(self, path, device="cpu"):
-        """device: where the frames live. On a GPU this needs about 2.5 GB for the Kaggle set and saves the copying."""
+    def __init__(self, path, device="cpu", more=None):
+        """device: where the frames live. On a GPU this needs about 2.5 GB for the Kaggle set and saves the copying.
+        more: a second cache of training-only clips with the same signs, added after the first, so clip numbers stay valid."""
         d = np.load(path, allow_pickle=False)
+        if more:
+            d, e = {k: d[k] for k in d.files}, np.load(more, allow_pickle=False)
+            if list(d["names"]) != list(e["names"]):
+                raise ValueError(f"{more} has other signs, or another order, than {path}")
+            if not all(str(s).startswith(EXTRA) for s in np.unique(e["signer"])):
+                raise ValueError(f'every signer in {more} must start with "{EXTRA}"')
+            d["start"] = np.concatenate([d["start"], e["start"] + len(d["points"])])
+            for k in ("points", "hand_ok", "length", "label", "signer"):
+                d[k] = np.concatenate([d[k], e[k]])
         self.points = torch.from_numpy(d["points"]).to(device)
         self.hand_ok = torch.from_numpy(d["hand_ok"]).to(device)
         self.start = torch.from_numpy(d["start"])
@@ -58,7 +71,8 @@ def signer_split(signers, seed=SPLIT_SEED):
 
     Depends only on the signer ids and the seed, so every run and every machine gets the same split.
     """
-    ids, counts = np.unique(np.asarray(signers).astype(str), return_counts=True)
+    signers = np.asarray(signers).astype(str)
+    ids, counts = np.unique(signers[~np.char.startswith(signers, EXTRA)], return_counts=True)
     if len(ids) < N_LOCKED + N_FOLDS:
         raise ValueError(f"need at least {N_LOCKED + N_FOLDS} signers, got {len(ids)}")
     order = np.random.default_rng(seed).permutation(len(ids))
@@ -73,7 +87,8 @@ def signer_split(signers, seed=SPLIT_SEED):
 
 
 def split_indices(signers, fold):
-    """fold 0..2 -> (train, val) with locked signers in neither. fold "all" -> (18 signers, nothing)."""
+    """fold 0..2 -> (train, val) with locked signers in neither. fold "all" -> (18 signers, nothing).
+    Extra signers are in train every time."""
     s = signer_split(signers)
     signers = np.asarray(signers).astype(str)
     dev = ~np.isin(signers, s["locked"])

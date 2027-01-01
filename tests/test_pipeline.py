@@ -100,6 +100,27 @@ def test_split_never_shares_signers():
     assert len(seen) == len(set(seen)) == len(signers) - len(locked) == len(split_indices(signers, "all")[0])
 
 
+def test_extra_signers_only_ever_train(cache, tmp_path):
+    from seespeech.train import main as train
+    base = Clips(cache)
+    d = dict(np.load(cache))
+    d["signer"] = np.array(["pop:" + s for s in d["signer"]])
+    np.savez(tmp_path / "pop.npz", **d)
+    both, n = Clips(cache, more=tmp_path / "pop.npz"), len(base)
+    assert len(both) == 2 * n and signer_split(both.signer) == signer_split(base.signer)
+    i = n + 3
+    assert torch.equal(both.points[both.start[i]:both.start[i] + both.length[i]], base.points[base.start[3]:base.start[3] + base.length[3]])
+    assert list(locked_indices(both.signer)) == list(locked_indices(base.signer))
+    for f in ("0", "1", "2", "all"):
+        (tr, va), (tr0, va0) = split_indices(both.signer, f), split_indices(base.signer, f)
+        assert list(va) == list(va0) and list(tr) == list(tr0) + list(range(n, 2 * n))
+    with pytest.raises(ValueError):
+        Clips(cache, more=cache)
+    args = ["--data", cache, "--more", str(tmp_path / "pop.npz"), "--out", str(tmp_path / "r"), "--epochs", "1", "--batch", "32", "--dim", "32", "--stages", "1", "--device", "cpu"]
+    state = torch.load(train(args) / "last.pt", weights_only=True)
+    assert state["config"]["extra_clips"] == n
+
+
 def test_flip_and_damage():
     p, ok = clean_clip(fake_clip(20, np.random.default_rng(2)))
     P, O, M = torch.tensor(p)[None].repeat(64, 1, 1, 1), torch.tensor(ok)[None].repeat(64, 1, 1), torch.ones(64, 20, dtype=torch.bool)
