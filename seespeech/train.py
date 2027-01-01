@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -43,6 +44,7 @@ def parse(argv=None):
     p.add_argument("--dim", type=int, help="override the model's width")
     p.add_argument("--stages", type=int, help="override the number of encoder stages")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--signers", type=int, help="train on only this many of the training signers")
     p.add_argument("--limit", type=int, help="use only this many training clips (small test)")
     p.add_argument("--stop-after", type=int, help="stop after this many epochs in total (to test resuming)")
     p.add_argument("--mirror", help="second folder, on another disk or a mounted drive, that gets every checkpoint")
@@ -134,6 +136,10 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     clips = Clips(a.data, prep if prep.startswith("cuda") else "cpu")
     train, val = split_indices(clips.signer, a.fold)
+    if a.signers:
+        people = np.unique(clips.signer[train].astype(str))
+        people = np.random.default_rng(a.seed).permutation(people)[:a.signers]
+        train = train[np.isin(clips.signer[train].astype(str), people)]
     if a.limit:
         g = torch.Generator().manual_seed(a.seed)
         train = train[torch.randperm(len(train), generator=g)[:a.limit].numpy()]
