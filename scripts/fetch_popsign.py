@@ -14,6 +14,7 @@ import multiprocessing
 import re
 import shutil
 import sys
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -27,14 +28,17 @@ from seespeech.clean import clean_clip, fill_gaps
 SITE = "https://signdata.cc.gatech.edu/data/popsign_v2_1/game"
 ROW = re.compile(r'<a href="[^"]*">([\w.-]+\.mp4)</a>.*?<td class="s">([\d.]+)([KMG])</td>')
 MB = {"K": 1e-3, "M": 1, "G": 1e3}
+mine = threading.local()
 
 
 def get(url, tries=7):
     """The page or file, or None if the site doesn't have it. Waits longer after every failed try."""
     import requests
+    if not hasattr(mine, "web"):
+        mine.web = requests.Session()  # one open connection per thread, much faster than a new one for every file
     for i in range(tries):
         try:
-            r = requests.get(url, timeout=60)  # raises if the file is cut short
+            r = mine.web.get(url, timeout=60)  # raises if the file is cut short
             if r.status_code == 404:
                 return None
             r.raise_for_status()
