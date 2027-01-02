@@ -3,7 +3,9 @@
 Written before the download and the runs. PopSign ASL v1.0 (Georgia Tech, CC BY 4.0) records the same 250 signs with 47 signers.
 Matching one sign's movement (`scripts/popsign_check.py`) suggests that Kaggle's 21 signers, the 3 locked ones included, are
 among those 47. Every likely match is left out, and so is anyone in doubt, which leaves 20 people
-(`scripts/popsign_signers.json`). All their clips of the 250 signs are used, about 74,000, from the v2.1 single videos.
+(`scripts/popsign_signers.json`). From the v2.1 single videos, 65,683 clips are used:
+all clips of the first 201 signs in the list, and up to 8 per signer for the last 49 (`smile` to `zipper`), because the download
+was stopped early. So those 49 signs get about half as many extra clips, and may gain less.
 
 **Hypothesis:** adding them to the 12 training signers raises accuracy by at least 3 points, as the curve in 009 suggests.
 
